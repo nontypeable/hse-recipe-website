@@ -1,0 +1,431 @@
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from recipe_website.llm.client import LLMClient
+from recipe_website.llm.prompts import (
+    build_correction_prompt,
+    build_generate_prompt,
+    build_parse_prompt,
+)
+from recipe_website.schemas import (
+    MACRO_LABELS,
+    AvailableProduct,
+    DraftIngredient,
+    GenerationResult,
+    Macro,
+    NutritionEvaluator,
+    ParsedProduct,
+    ParsedProducts,
+    ProductCatalog,
+    Recipe,
+    RecipeCorrection,
+    RecipeDraft,
+    RecipeDrafts,
+    RecipeIngredient,
+    Target,
+    TargetCheck,
+)
+
+PARSE_MAX_TOKENS = 512
+GENERATE_MAX_TOKENS = 2048
+CORRECTION_MAX_TOKENS = 1024
+DRAFTS_COUNT = 4
+
+_MACRO_UNITS: dict[str, str] = {
+    "kcal": "ккал",
+    "protein": "г",
+    "fat": "г",
+    "carbs": "г",
+}
+
+
+class PipelineError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class _Evaluation:
+    ingredients: list[RecipeIngredient]
+    totals: Macro
+    check: TargetCheck
+    issues: list[str]
+    products_ok: bool
+
+    @property
+    def is_ok(self) -> bool:
+        return self.products_ok and self.check.in_target
+
+
+class RecipePipeline:
+    def __init__(
+        self,
+        *,
+        llm: LLMClient,
+        catalog: ProductCatalog,
+        nutrition: NutritionEvaluator,
+        tolerance_pct: float = 10.0,
+        max_corrections: int = 2,
+    ) -> None:
+        if tolerance_pct <= 0:
+            raise ValueError("tolerance_pct должен быть положительным")
+        if max_corrections < 0:
+            raise ValueError("max_corrections не может быть отрицательным")
+        self._llm = llm
+        self._catalog = catalog
+        self._nutrition = nutrition
+        self._tolerance_pct = tolerance_pct
+        self._max_corrections = max_corrections
+
+    async def generate(
+        self,
+        raw_products: str,
+        target: Target,
+        *,
+        max_recipes: int = 5,
+    ) -> GenerationResult:
+        if not raw_products.strip():
+            raise PipelineError("Список продуктов пуст")
+        if max_recipes < 1:
+            raise PipelineError("max_recipes должно быть не меньше 1")
+
+        warnings: list[str] = []
+        parsed = await self._parse_products(raw_products)
+        resolved, resolve_warnings = self._resolve_products(parsed.products)
+        warnings.extend(resolve_warnings)
+        if not resolved:
+            warnings.append("Не удалось распознать ни один продукт из списка")
+            return GenerationResult(recipes=[], warnings=warnings)
+
+        available = self._with_pantry(resolved)
+        drafts = await self._generate_drafts(available, target)
+        available_by_id = {product.id: product for product in available}
+
+        candidates: list[Recipe] = []
+        for draft in drafts.recipes:
+            recipe = await self._correct_and_evaluate(
+                draft, available, available_by_id, target
+            )
+            if recipe is not None:
+                candidates.append(recipe)
+
+        exact = [recipe for recipe in candidates if recipe.in_target]
+        if exact:
+            selected = sorted(exact, key=self._deviation_score)[:max_recipes]
+        else:
+            selected = sorted(candidates, key=self._deviation_score)[:max_recipes]
+            if selected:
+                warnings.append(
+                    "Точных попаданий в цель нет — показаны ближайшие варианты"
+                )
+        if not selected:
+            warnings.append(
+                "Не удалось подобрать блюда — попробуйте изменить продукты или цель"
+            )
+        return GenerationResult(recipes=selected, warnings=warnings)
+
+    async def _parse_products(self, raw_products: str) -> ParsedProducts:
+        prompt = build_parse_prompt(raw_products)
+        return await self._llm.complete(
+            system=prompt.system,
+            user=prompt.user,
+            response_model=ParsedProducts,
+            num_predict=PARSE_MAX_TOKENS,
+        )
+
+    def _resolve_products(
+        self,
+        parsed_products: Sequence[ParsedProduct],
+    ) -> tuple[list[AvailableProduct], list[str]]:
+        resolved: dict[str, AvailableProduct] = {}
+        warnings: list[str] = []
+        for item in parsed_products:
+            product = self._catalog.resolve(item.name, item.grams)
+            if product is None:
+                warnings.append(
+                    f"Не удалось распознать продукт «{item.name}» — пропускаю"
+                )
+                continue
+            existing = resolved.get(product.id)
+            if (
+                existing is not None
+                and not product.pantry
+                and existing.grams is not None
+                and product.grams is not None
+            ):
+                resolved[product.id] = existing.model_copy(
+                    update={"grams": existing.grams + product.grams}
+                )
+            elif existing is None:
+                resolved[product.id] = product
+        return list(resolved.values()), warnings
+
+    def _with_pantry(
+        self, resolved: Sequence[AvailableProduct]
+    ) -> list[AvailableProduct]:
+        result = list(resolved)
+        known_ids = {product.id for product in result}
+        for product in self._catalog.all_products():
+            if product.pantry and product.id not in known_ids:
+                result.append(product.model_copy(update={"grams": None}))
+                known_ids.add(product.id)
+        return result
+
+    async def _generate_drafts(
+        self,
+        available: Sequence[AvailableProduct],
+        target: Target,
+    ) -> RecipeDrafts:
+        prompt = build_generate_prompt(
+            available=available,
+            target=target,
+            count=DRAFTS_COUNT,
+            tolerance_pct=self._tolerance_pct,
+        )
+        return await self._llm.complete(
+            system=prompt.system,
+            user=prompt.user,
+            response_model=RecipeDrafts,
+            num_predict=GENERATE_MAX_TOKENS,
+        )
+
+    async def _correct_and_evaluate(
+        self,
+        draft: RecipeDraft,
+        available: Sequence[AvailableProduct],
+        available_by_id: Mapping[str, AvailableProduct],
+        target: Target,
+    ) -> Recipe | None:
+        current = draft
+        evaluation = self._evaluate(current.ingredients, available_by_id, target)
+        current, evaluation = self._try_scaling(
+            current, evaluation, available_by_id, target
+        )
+        rounds = 0
+        while not evaluation.is_ok and rounds < self._max_corrections:
+            prompt = build_correction_prompt(
+                title=current.title,
+                ingredients=current.ingredients,
+                available=available,
+                target=target,
+                totals=evaluation.totals,
+                issues=evaluation.issues,
+                tolerance_pct=self._tolerance_pct,
+            )
+            correction = await self._llm.complete(
+                system=prompt.system,
+                user=prompt.user,
+                response_model=RecipeCorrection,
+                num_predict=CORRECTION_MAX_TOKENS,
+            )
+            current = current.model_copy(update={"ingredients": correction.ingredients})
+            evaluation = self._evaluate(current.ingredients, available_by_id, target)
+            current, evaluation = self._try_scaling(
+                current, evaluation, available_by_id, target
+            )
+            rounds += 1
+        if not evaluation.products_ok:
+            return None
+        return Recipe(
+            title=current.title,
+            ingredients=evaluation.ingredients,
+            steps=current.steps,
+            time_minutes=current.time_minutes,
+            totals=evaluation.totals,
+            in_target=evaluation.check.in_target,
+            deviation=evaluation.check.deviation,
+        )
+
+    def _try_scaling(
+        self,
+        draft: RecipeDraft,
+        evaluation: _Evaluation,
+        available_by_id: Mapping[str, AvailableProduct],
+        target: Target,
+    ) -> tuple[RecipeDraft, _Evaluation]:
+        candidate = self._scale_to_target(
+            draft.ingredients,
+            available_by_id,
+            target,
+            evaluation,
+        )
+        if candidate is None:
+            return draft, evaluation
+        scaled_ingredients, scaled_evaluation = candidate
+        scaled_draft = draft.model_copy(update={"ingredients": scaled_ingredients})
+        return scaled_draft, scaled_evaluation
+
+    def _scale_to_target(
+        self,
+        ingredients: Sequence[DraftIngredient],
+        available_by_id: Mapping[str, AvailableProduct],
+        target: Target,
+        evaluation: _Evaluation,
+    ) -> tuple[list[DraftIngredient], _Evaluation] | None:
+        requested: dict[str, float] = {}
+        for ingredient in ingredients:
+            if ingredient.product_id not in available_by_id:
+                return None
+            requested[ingredient.product_id] = (
+                requested.get(ingredient.product_id, 0.0) + ingredient.grams
+            )
+
+        actual = {
+            "kcal": evaluation.totals.kcal,
+            "protein": evaluation.totals.protein,
+            "fat": evaluation.totals.fat,
+            "carbs": evaluation.totals.carbs,
+        }
+        factors = [
+            goal / actual[key]
+            for key, goal in target.specified().items()
+            if actual[key] > 0
+        ]
+        if not factors:
+            return None
+
+        max_factor: float | None = None
+        for product_id, grams in requested.items():
+            product = available_by_id[product_id]
+            if not product.pantry and product.grams is not None:
+                limit = product.grams / grams
+                max_factor = limit if max_factor is None else min(max_factor, limit)
+
+        best_ingredients: list[DraftIngredient] | None = None
+        best_evaluation: _Evaluation | None = None
+        best_rank = self._evaluation_rank(evaluation)
+        for factor in factors:
+            capped = min(factor, max_factor) if max_factor is not None else factor
+            if capped <= 0 or abs(capped - 1.0) < 1e-9:
+                continue
+            scaled = [
+                DraftIngredient(
+                    product_id=ingredient.product_id,
+                    grams=max(round(ingredient.grams * capped, 1), 0.1),
+                )
+                for ingredient in ingredients
+            ]
+            scaled_evaluation = self._evaluate(scaled, available_by_id, target)
+            rank = self._evaluation_rank(scaled_evaluation)
+            if rank < best_rank:
+                best_ingredients = scaled
+                best_evaluation = scaled_evaluation
+                best_rank = rank
+        if best_ingredients is None or best_evaluation is None:
+            return None
+        return best_ingredients, best_evaluation
+
+    def _evaluation_rank(self, evaluation: _Evaluation) -> tuple[int, float]:
+        products_rank = 0 if evaluation.products_ok else 1
+        return products_rank, sum(
+            abs(value) for value in evaluation.check.deviation.values()
+        )
+
+    def _evaluate(
+        self,
+        ingredients: Sequence[DraftIngredient],
+        available_by_id: Mapping[str, AvailableProduct],
+        target: Target,
+    ) -> _Evaluation:
+        requested: dict[str, float] = {}
+        order: list[str] = []
+        for ingredient in ingredients:
+            if ingredient.product_id not in requested:
+                requested[ingredient.product_id] = 0.0
+                order.append(ingredient.product_id)
+            requested[ingredient.product_id] += ingredient.grams
+
+        rows: list[RecipeIngredient] = []
+        issues: list[str] = []
+        products_ok = True
+        totals = Macro()
+        for product_id in order:
+            grams = requested[product_id]
+            product = available_by_id.get(product_id)
+            if product is None:
+                products_ok = False
+                issues.append(
+                    f"Продукт с id «{product_id}» отсутствует в списке доступных — "
+                    "используй только id из списка"
+                )
+                continue
+            if (
+                not product.pantry
+                and product.grams is not None
+                and grams > product.grams + 1e-6
+            ):
+                products_ok = False
+                issues.append(
+                    f"Продукта «{product.name}» ({product_id}) нужно {grams:g} г, "
+                    f"а есть только {product.grams:g} г"
+                )
+            macros = self._nutrition.macros_for(product, grams)
+            rows.append(
+                RecipeIngredient(
+                    product_id=product.id,
+                    name=product.name,
+                    grams=grams,
+                    macros=macros,
+                )
+            )
+            totals = Macro(
+                kcal=totals.kcal + macros.kcal,
+                protein=totals.protein + macros.protein,
+                fat=totals.fat + macros.fat,
+                carbs=totals.carbs + macros.carbs,
+            )
+        check = self._nutrition.check_target(totals, target, self._tolerance_pct)
+        if not check.in_target:
+            issues.extend(self._describe_target_issues(totals, target, check))
+        return _Evaluation(
+            ingredients=rows,
+            totals=totals,
+            check=check,
+            issues=issues,
+            products_ok=products_ok,
+        )
+
+    def _describe_target_issues(
+        self,
+        totals: Macro,
+        target: Target,
+        check: TargetCheck,
+    ) -> list[str]:
+        actual = {
+            "kcal": totals.kcal,
+            "protein": totals.protein,
+            "fat": totals.fat,
+            "carbs": totals.carbs,
+        }
+        issues: list[str] = []
+        for key, goal in target.specified().items():
+            deviation = check.deviation.get(key, 0.0)
+            if abs(deviation) > self._tolerance_pct:
+                issues.append(
+                    f"{MACRO_LABELS[key]}: сейчас {actual[key]:g} {_MACRO_UNITS[key]}, "
+                    f"цель {goal:g} {_MACRO_UNITS[key]} ({deviation:+.0f}%)"
+                )
+        return issues
+
+    def _deviation_score(self, recipe: Recipe) -> float:
+        return sum(abs(value) for value in recipe.deviation.values())
+
+
+async def generate_recipes(
+    raw_products: str,
+    target: Target,
+    *,
+    llm: LLMClient,
+    catalog: ProductCatalog,
+    nutrition: NutritionEvaluator,
+    max_recipes: int = 5,
+    tolerance_pct: float = 10.0,
+    max_corrections: int = 2,
+) -> GenerationResult:
+    pipeline = RecipePipeline(
+        llm=llm,
+        catalog=catalog,
+        nutrition=nutrition,
+        tolerance_pct=tolerance_pct,
+        max_corrections=max_corrections,
+    )
+    return await pipeline.generate(raw_products, target, max_recipes=max_recipes)

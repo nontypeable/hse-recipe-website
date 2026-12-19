@@ -121,7 +121,11 @@ class RecipePipeline:
             warnings.append(
                 "Не удалось подобрать блюда — попробуйте изменить продукты или цель"
             )
-        return GenerationResult(recipes=selected, warnings=warnings)
+        return GenerationResult(
+            recipes=selected,
+            warnings=warnings,
+            available=available,
+        )
 
     async def _parse_products(self, raw_products: str) -> ParsedProducts:
         prompt = build_parse_prompt(raw_products)

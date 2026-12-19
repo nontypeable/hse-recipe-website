@@ -2,11 +2,12 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from recipe_website.llm.client import LLMClient
+from recipe_website.llm.client import LLMClient, LLMError
 from recipe_website.llm.prompts import (
     build_correction_prompt,
     build_generate_prompt,
     build_parse_prompt,
+    build_title_prompt,
 )
 from recipe_website.schemas import (
     MACRO_LABELS,
@@ -23,6 +24,7 @@ from recipe_website.schemas import (
     RecipeDraft,
     RecipeDrafts,
     RecipeIngredient,
+    RecipeTitle,
     Target,
     TargetCheck,
 )
@@ -169,6 +171,55 @@ _TITLE_WORDS: frozenset[str] = frozenset(
         "ягодное",
         "ягоды",
         "ягод",
+        "бедро",
+        "бедра",
+        "бедром",
+        "филе",
+        "грудка",
+        "грудки",
+        "грудкой",
+        "голень",
+        "голени",
+        "курица",
+        "курицу",
+        "курицей",
+        "курицы",
+        "куриные",
+        "картофель",
+        "картофеля",
+        "картофелем",
+        "картофелю",
+        "картошка",
+        "картошки",
+        "картошкой",
+        "картошку",
+        "мясо",
+        "мяса",
+        "мясом",
+        "рыба",
+        "рыбы",
+        "рыбой",
+        "рыбный",
+        "рыбная",
+        "рыбное",
+        "овсянка",
+        "овсянки",
+        "творог",
+        "творожный",
+        "творожная",
+        "творожное",
+        "сырный",
+        "сырная",
+        "сырное",
+        "сливки",
+        "сливок",
+        "сливками",
+        "соус",
+        "соуса",
+        "соусом",
+        "паста",
+        "пасты",
+        "пастой",
         "в",
         "во",
         "и",
@@ -195,6 +246,35 @@ _TITLE_WORDS: frozenset[str] = frozenset(
         "как",
         "что",
         "это",
+    }
+)
+
+_TITLE_BANNED_WORDS: frozenset[str] = frozenset(
+    {
+        "сырая",
+        "сырой",
+        "сырое",
+        "сырые",
+        "кожи",
+        "кожей",
+        "видимого",
+        "жира",
+        "сухая",
+        "сухой",
+        "сухое",
+        "сухие",
+        "сухим",
+        "фермерский",
+        "фермерская",
+        "фермерское",
+        "атлантический",
+        "атлантическая",
+        "атлантическое",
+        "длиннозёрный",
+        "длиннозёрная",
+        "длиннозёрное",
+        "отжима",
+        "холодного",
     }
 )
 
@@ -378,13 +458,11 @@ class RecipePipeline:
             rounds += 1
         if not evaluation.products_ok:
             return None
-        title = current.title
-        if not self._title_is_sane(
-            title,
+        title = await self._ensure_sane_title(
+            current.title,
             evaluation.ingredients,
             available_by_id,
-        ):
-            title = self._fallback_title(evaluation.ingredients, available_by_id)
+        )
         return Recipe(
             title=title,
             ingredients=evaluation.ingredients,
@@ -591,6 +669,9 @@ class RecipePipeline:
                     if len(word) >= 3
                 )
         title_words = {word.replace("ё", "е") for word in _TITLE_WORDS}
+        banned_words = {word.replace("ё", "е") for word in _TITLE_BANNED_WORDS}
+        if any(word in banned_words for word in words):
+            return False
         for word in words:
             if word in title_words:
                 continue
@@ -599,23 +680,35 @@ class RecipePipeline:
             return False
         return True
 
-    def _fallback_title(
+    async def _ensure_sane_title(
         self,
+        title: str,
         ingredients: Sequence[RecipeIngredient],
         available_by_id: Mapping[str, AvailableProduct],
     ) -> str:
+        if self._title_is_sane(title, ingredients, available_by_id):
+            return title
         names: list[str] = []
         for ingredient in ingredients:
             product = available_by_id.get(ingredient.product_id)
-            if product is None or product.pantry:
-                continue
-            if product.name not in names:
+            if product is not None and product.name not in names:
                 names.append(product.name)
         if not names:
             return "Домашнее блюдо"
-        if len(names) == 1:
-            return names[0]
-        return f"{names[0]} и {names[1]}"
+        prompt = build_title_prompt(names)
+        try:
+            response = await self._llm.complete(
+                system=prompt.system,
+                user=prompt.user,
+                response_model=RecipeTitle,
+                num_predict=64,
+            )
+        except LLMError:
+            return "Домашнее блюдо"
+        candidate = response.title.strip()
+        if self._title_is_sane(candidate, ingredients, available_by_id):
+            return candidate
+        return "Домашнее блюдо"
 
     def _deviation_score(self, recipe: Recipe) -> float:
         return sum(abs(value) for value in recipe.deviation.values())

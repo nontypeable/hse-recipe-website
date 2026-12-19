@@ -140,6 +140,10 @@ class RecipeDrafts(BaseModel):
     recipes: list[RecipeDraft]
 
 
+class RecipeTitle(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+
+
 class RecipeCorrection(BaseModel):
     ingredients: list[DraftIngredient] = Field(min_length=1)
 

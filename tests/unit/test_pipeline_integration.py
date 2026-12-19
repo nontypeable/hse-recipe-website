@@ -13,6 +13,7 @@ from recipe_website.schemas import (
     ParsedProducts,
     RecipeDraft,
     RecipeDrafts,
+    RecipeTitle,
     Target,
 )
 
@@ -85,7 +86,10 @@ async def test_pipeline_uses_loaded_catalog_and_nutrition_calculator() -> None:
     assert recipe.ingredients[0].macros.fiber == pytest.approx(10.3)
 
 
-def _milkshake_llm(title: str) -> ScriptedLLM:
+def _milkshake_llm(
+    title: str,
+    extra_responses: Sequence[BaseModel] = (),
+) -> ScriptedLLM:
     return ScriptedLLM(
         [
             ParsedProducts(
@@ -107,6 +111,7 @@ def _milkshake_llm(title: str) -> ScriptedLLM:
                     )
                 ]
             ),
+            *extra_responses,
         ]
     )
 
@@ -134,8 +139,11 @@ async def test_pantry_is_not_added_automatically() -> None:
     assert result.recipes[0].title == "Молочный коктейль"
 
 
-async def test_nonsense_title_is_replaced_with_ingredients() -> None:
-    llm = _milkshake_llm("Молочный кашель")
+async def test_nonsense_title_is_rewritten_by_llm() -> None:
+    llm = _milkshake_llm(
+        "Молочный кашель",
+        [RecipeTitle(title="Молочный коктейль с бананом")],
+    )
 
     result = await generate_recipes(
         "молоко 300 г, банан 1 шт",
@@ -147,8 +155,57 @@ async def test_nonsense_title_is_replaced_with_ingredients() -> None:
     )
 
     assert len(result.recipes) == 1
-    assert "кашель" not in result.recipes[0].title.lower()
-    assert result.recipes[0].title == "Молоко 2.5% и Банан"
+    assert result.recipes[0].title == "Молочный коктейль с бананом"
+    assert len(llm.calls) == 3
+    title_user = cast(str, llm.calls[2]["user"])
+    assert "Ингредиенты:" in title_user
+
+
+async def test_catalog_descriptor_in_title_is_rewritten() -> None:
+    catalog = load_catalog()
+    chicken = catalog.products["core_chicken_breast_raw"]
+    potato = catalog.products["veg_potato"]
+    target_kcal = chicken.per_100g.kcal + potato.per_100g.kcal
+    target_protein = chicken.per_100g.protein + potato.per_100g.protein
+    llm = ScriptedLLM(
+        [
+            ParsedProducts(
+                products=[
+                    ParsedProduct(name="курица", grams=300),
+                    ParsedProduct(name="картофель", grams=300),
+                ]
+            ),
+            RecipeDrafts(
+                recipes=[
+                    RecipeDraft(
+                        title="Куриная грудка без кожи и картофель",
+                        ingredients=[
+                            DraftIngredient(
+                                product_id="core_chicken_breast_raw",
+                                grams=100,
+                            ),
+                            DraftIngredient(product_id="veg_potato", grams=100),
+                        ],
+                        steps=["Приготовить"],
+                        time_minutes=30,
+                    )
+                ]
+            ),
+            RecipeTitle(title="Куриная грудка с картофелем"),
+        ]
+    )
+
+    result = await generate_recipes(
+        "курица 300 г, картофель 300 г",
+        Target(kcal=target_kcal, protein=target_protein),
+        llm=llm,
+        catalog=catalog,
+        nutrition=nutrient_calculator(),
+        max_corrections=0,
+    )
+
+    assert result.recipes[0].title == "Куриная грудка с картофелем"
+    assert len(llm.calls) == 3
 
 
 async def test_explicit_pantry_product_stays_available() -> None:

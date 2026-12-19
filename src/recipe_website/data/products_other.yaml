@@ -1,1 +1,108 @@
-products: []
+products:
+  # Молочные продукты
+  - id: other_milk
+    name: "Молоко 2.5%"
+    aliases: ["молоко"]
+    per_100g: {kcal: 52, protein: 2.8, fat: 2.5, carbs: 4.7, fiber: 0.0}
+    grams_per_unit: {}
+    pantry: false
+
+  - id: other_kefir
+    name: "Кефир 2.5%"
+    aliases: ["кефир"]
+    per_100g: {kcal: 51, protein: 3.0, fat: 2.5, carbs: 4.0, fiber: 0.0}
+    grams_per_unit: {}
+    pantry: false
+
+  - id: other_cottage_cheese
+    name: "Творог 5%"
+    aliases: ["творог"]
+    per_100g: {kcal: 121, protein: 17.0, fat: 5.0, carbs: 3.0, fiber: 0.0}
+    grams_per_unit: {}
+    pantry: false
+
+  - id: other_cheese
+    name: "Сыр твёрдый"
+    aliases: ["сыр", "твёрдый сыр"]
+    per_100g: {kcal: 350, protein: 25.0, fat: 27.0, carbs: 0.0, fiber: 0.0}
+    grams_per_unit: {}
+    pantry: false
+
+  - id: other_sour_cream
+    name: "Сметана 15%"
+    aliases: ["сметана"]
+    per_100g: {kcal: 158, protein: 2.6, fat: 15.0, carbs: 3.0, fiber: 0.0}
+    grams_per_unit: {}
+    pantry: false
+
+  - id: other_yogurt
+    name: "Йогурт натуральный"
+    aliases: ["йогурт"]
+    per_100g: {kcal: 60, protein: 5.0, fat: 3.0, carbs: 4.0, fiber: 0.0}
+    grams_per_unit: {}
+    pantry: false
+
+  # Фрукты и ягоды
+  - id: other_banana
+    name: "Банан"
+    aliases: ["бананы"]
+    per_100g: {kcal: 89, protein: 1.1, fat: 0.3, carbs: 22.8, fiber: 2.6}
+    grams_per_unit: {piece: 120}
+    pantry: false
+
+  - id: other_apple
+    name: "Яблоко"
+    aliases: ["яблоки"]
+    per_100g: {kcal: 52, protein: 0.3, fat: 0.2, carbs: 13.8, fiber: 2.4}
+    grams_per_unit: {piece: 180}
+    pantry: false
+
+  - id: other_orange
+    name: "Апельсин"
+    aliases: ["апельсины"]
+    per_100g: {kcal: 47, protein: 0.9, fat: 0.1, carbs: 11.8, fiber: 2.4}
+    grams_per_unit: {piece: 180}
+    pantry: false
+
+  # Бакалея и приправы
+  - id: other_salt
+    name: "Соль"
+    aliases: ["соль поваренная"]
+    per_100g: {kcal: 0, protein: 0.0, fat: 0.0, carbs: 0.0, fiber: 0.0}
+    grams_per_unit: {tsp: 6}
+    pantry: true
+
+  - id: other_black_pepper
+    name: "Перец чёрный молотый"
+    aliases: ["перец", "чёрный перец"]
+    per_100g: {kcal: 251, protein: 10.4, fat: 3.3, carbs: 64.0, fiber: 25.3}
+    grams_per_unit: {tsp: 2}
+    pantry: true
+
+  - id: other_sugar
+    name: "Сахар"
+    aliases: ["сахарный песок"]
+    per_100g: {kcal: 387, protein: 0.0, fat: 0.0, carbs: 100.0, fiber: 0.0}
+    grams_per_unit: {tbsp: 12, tsp: 4}
+    pantry: true
+
+  - id: other_honey
+    name: "Мёд"
+    aliases: ["мед"]
+    per_100g: {kcal: 304, protein: 0.3, fat: 0.0, carbs: 82.0, fiber: 0.2}
+    grams_per_unit: {tbsp: 21, tsp: 7}
+    pantry: false
+
+  - id: other_bread_wholegrain
+    name: "Хлеб цельнозерновой"
+    aliases: ["хлеб", "цельнозерновой хлеб"]
+    per_100g: {kcal: 247, protein: 13.0, fat: 3.4, carbs: 41.0, fiber: 7.0}
+    grams_per_unit: {piece: 30}
+    pantry: false
+
+  - id: other_tomato_paste
+    name: "Томатная паста"
+    aliases: ["паста томатная"]
+    per_100g: {kcal: 82, protein: 4.3, fat: 0.5, carbs: 18.9, fiber: 4.1}
+    grams_per_unit: {tbsp: 17}
+    pantry: false

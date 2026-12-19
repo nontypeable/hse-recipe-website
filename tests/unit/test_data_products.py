@@ -147,8 +147,10 @@ def test_repository_data_loads() -> None:
 
     products = ProductsLoader(data_dir).load()
 
-    assert len(products) == 100
+    assert len(products) == 131
     assert "core_buckwheat_dry" in products
+    assert "veg_tomato" in products
+    assert "other_salt" in products
 
 
 def test_load_products(yaml_database: Path) -> None:

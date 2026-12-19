@@ -1,1 +1,114 @@
-products: []
+products:
+  # Бобовые и соя
+  - id: veg_lentils_dry
+    name: "Чечевица сухая"
+    aliases: ["чечевица", "чечевица красная", "чечевица зелёная"]
+    per_100g: {kcal: 352, protein: 24.6, fat: 1.1, carbs: 60.1, fiber: 10.7}
+    grams_per_unit: {}
+    pantry: false
+
+  - id: veg_chickpeas_dry
+    name: "Нут сухой"
+    aliases: ["нут", "турецкий горох"]
+    per_100g: {kcal: 378, protein: 20.5, fat: 6.0, carbs: 63.0, fiber: 12.2}
+    grams_per_unit: {}
+    pantry: false
+
+  - id: veg_beans_red_dry
+    name: "Фасоль красная сухая"
+    aliases: ["фасоль", "красная фасоль"]
+    per_100g: {kcal: 333, protein: 23.6, fat: 0.8, carbs: 60.0, fiber: 24.9}
+    grams_per_unit: {}
+    pantry: false
+
+  - id: veg_tofu
+    name: "Тофу"
+    aliases: ["соевый творог"]
+    per_100g: {kcal: 76, protein: 8.0, fat: 4.8, carbs: 1.9, fiber: 0.3}
+    grams_per_unit: {}
+    pantry: false
+
+  # Овощи и зелень
+  - id: veg_tomato
+    name: "Помидор"
+    aliases: ["помидоры", "томат", "томаты"]
+    per_100g: {kcal: 18, protein: 0.9, fat: 0.2, carbs: 3.9, fiber: 1.2}
+    grams_per_unit: {piece: 100}
+    pantry: false
+
+  - id: veg_cucumber
+    name: "Огурец"
+    aliases: ["огурцы"]
+    per_100g: {kcal: 15, protein: 0.7, fat: 0.1, carbs: 3.6, fiber: 0.5}
+    grams_per_unit: {piece: 100}
+    pantry: false
+
+  - id: veg_bell_pepper
+    name: "Перец болгарский"
+    aliases: ["болгарский перец", "сладкий перец"]
+    per_100g: {kcal: 27, protein: 1.0, fat: 0.3, carbs: 5.3, fiber: 1.5}
+    grams_per_unit: {piece: 150}
+    pantry: false
+
+  - id: veg_broccoli
+    name: "Брокколи"
+    aliases: ["капуста брокколи"]
+    per_100g: {kcal: 34, protein: 2.8, fat: 0.4, carbs: 6.6, fiber: 2.6}
+    grams_per_unit: {}
+    pantry: false
+
+  - id: veg_cabbage
+    name: "Капуста белокочанная"
+    aliases: ["капуста", "белокочанная капуста"]
+    per_100g: {kcal: 25, protein: 1.3, fat: 0.1, carbs: 5.8, fiber: 2.5}
+    grams_per_unit: {}
+    pantry: false
+
+  - id: veg_carrot
+    name: "Морковь"
+    aliases: ["морковка"]
+    per_100g: {kcal: 41, protein: 0.9, fat: 0.2, carbs: 9.6, fiber: 2.8}
+    grams_per_unit: {piece: 80}
+    pantry: false
+
+  - id: veg_onion
+    name: "Лук репчатый"
+    aliases: ["лук", "луковица"]
+    per_100g: {kcal: 40, protein: 1.1, fat: 0.1, carbs: 9.3, fiber: 1.7}
+    grams_per_unit: {piece: 100}
+    pantry: false
+
+  - id: veg_potato
+    name: "Картофель"
+    aliases: ["картошка"]
+    per_100g: {kcal: 77, protein: 2.0, fat: 0.1, carbs: 17.0, fiber: 2.2}
+    grams_per_unit: {piece: 100}
+    pantry: false
+
+  - id: veg_zucchini
+    name: "Кабачок"
+    aliases: ["кабачки", "цукини"]
+    per_100g: {kcal: 17, protein: 1.2, fat: 0.3, carbs: 3.1, fiber: 1.0}
+    grams_per_unit: {}
+    pantry: false
+
+  - id: veg_spinach
+    name: "Шпинат"
+    aliases: ["шпинат свежий"]
+    per_100g: {kcal: 23, protein: 2.9, fat: 0.4, carbs: 3.6, fiber: 2.2}
+    grams_per_unit: {}
+    pantry: false
+
+  - id: veg_mushrooms
+    name: "Шампиньоны"
+    aliases: ["грибы", "шампиньон"]
+    per_100g: {kcal: 22, protein: 3.1, fat: 0.3, carbs: 3.3, fiber: 1.0}
+    grams_per_unit: {}
+    pantry: false
+
+  - id: veg_avocado
+    name: "Авокадо"
+    aliases: []
+    per_100g: {kcal: 160, protein: 2.0, fat: 14.7, carbs: 8.5, fiber: 6.7}
+    grams_per_unit: {piece: 150}
+    pantry: false

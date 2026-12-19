@@ -44,6 +44,7 @@ class CatalogProduct(BaseModel):
     per_100g: CatalogMacro
     grams_per_unit: dict[str, float] = Field(default_factory=dict)
     pantry: bool = False
+    aliases: list[str] = Field(default_factory=list)
 
     @field_validator("grams_per_unit")
     @classmethod
@@ -167,6 +168,7 @@ class Recipe(BaseModel):
 class GenerationResult(BaseModel):
     recipes: list[Recipe]
     warnings: list[str] = Field(default_factory=list)
+    available: list[AvailableProduct] = Field(default_factory=list)
 
 
 class ProductCatalog(Protocol):
@@ -198,3 +200,16 @@ class ShoppingItem(BaseModel):
     product_id: str
     name: str
     missing_grams: float = Field(gt=0)
+
+
+class RecipeWithShopping(Recipe):
+    "Рецепт со списком недостающих продуктов."
+
+    shopping: list[ShoppingItem] = Field(default_factory=list)
+
+
+class GenerationResponse(BaseModel):
+    "Ответ API с рецептами и предупреждениями."
+
+    recipes: list[RecipeWithShopping]
+    warnings: list[str] = Field(default_factory=list)

@@ -1,6 +1,6 @@
 import pytest
 
-from recipe_website.products_catalog import InMemoryProductCatalog
+from recipe_website.products_catalog import InMemoryProductCatalog, load_catalog
 from recipe_website.schemas import CatalogMacro, CatalogProduct
 
 
@@ -9,6 +9,7 @@ def product() -> CatalogProduct:
     return CatalogProduct(
         id="buckwheat",
         name="Гречневая крупа",
+        aliases=["гречка"],
         per_100g=CatalogMacro(
             kcal=300,
             protein=12,
@@ -54,6 +55,49 @@ def test_all_products(catalog: InMemoryProductCatalog) -> None:
 @pytest.mark.parametrize("name", ["неизвестный продукт", ""])
 def test_unknown_product(catalog: InMemoryProductCatalog, name: str) -> None:
     assert catalog.resolve(name, 100) is None
+
+
+def test_resolve_by_alias_and_fuzzy(catalog: InMemoryProductCatalog) -> None:
+    by_alias = catalog.resolve("Гречка", 100)
+    fuzzy = catalog.resolve("Гречневая крупа", 100)
+
+    assert by_alias is not None
+    assert by_alias.id == "buckwheat"
+    assert fuzzy is not None
+    assert fuzzy.id == "buckwheat"
+
+
+def test_products_property(catalog: InMemoryProductCatalog) -> None:
+    products = catalog.products
+
+    assert list(products) == ["buckwheat"]
+    assert products["buckwheat"].name == "Гречневая крупа"
+
+
+@pytest.mark.parametrize(
+    ("query", "expected_id"),
+    [
+        ("курица", "core_chicken_breast_raw"),
+        ("яйца", "core_chicken_egg_raw"),
+        ("гречка", "core_buckwheat_dry"),
+        ("рис", "core_white_rice_dry"),
+        ("оливковое масло", "core_olive_oil"),
+        ("помидор", "veg_tomato"),
+        ("лук", "veg_onion"),
+        ("молоко", "other_milk"),
+        ("соль", "other_salt"),
+    ],
+)
+def test_default_catalog_resolves_common_queries(
+    query: str,
+    expected_id: str,
+) -> None:
+    catalog = load_catalog()
+
+    product = catalog.resolve(query, 100)
+
+    assert product is not None
+    assert product.id == expected_id
 
 
 @pytest.mark.parametrize(

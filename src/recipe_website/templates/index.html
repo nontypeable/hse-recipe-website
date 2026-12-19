@@ -193,17 +193,6 @@
                   <li>{{ step }}</li>
                 {% endfor %}
               </ol>
-
-              <h3>Что докупить</h3>
-              {% if recipe.shopping %}
-                <ul>
-                  {% for item in recipe.shopping %}
-                    <li>{{ item.name }} — {{ item.missing_grams|grams }} г</li>
-                  {% endfor %}
-                </ul>
-              {% else %}
-                <p class="muted">Всё есть в наличии.</p>
-              {% endif %}
             </article>
           {% endfor %}
         {% else %}

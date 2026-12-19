@@ -176,7 +176,7 @@ def test_form_generate_renders_recipe() -> None:
     assert response.status_code == 200
     assert "Курица с гречкой" in response.text
     assert "Тестовое предупреждение" in response.text
-    assert "Куриная грудка сырая без кожи — 50 г" in response.text
+    assert "Что докупить" not in response.text
 
 
 @pytest.mark.parametrize(

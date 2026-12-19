@@ -26,6 +26,17 @@ BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
 
+def format_grams(value: float) -> str:
+    "Форматирование граммов без потери долей и лишнего .0."
+    rounded = round(value, 1)
+    if abs(rounded - round(rounded)) < 1e-9:
+        return str(round(rounded))
+    return f"{rounded:.1f}"
+
+
+templates.env.filters["grams"] = format_grams
+
+
 class GenerateRequest(BaseModel):
     "Запрос на генерацию рецептов."
 

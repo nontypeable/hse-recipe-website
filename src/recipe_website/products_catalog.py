@@ -87,6 +87,7 @@ class InMemoryProductCatalog:
             per_100g=product.per_100g,
             grams=grams,
             pantry=product.pantry,
+            aliases=list(product.aliases),
         )
 
     def all_products(self) -> Sequence[AvailableProduct]:

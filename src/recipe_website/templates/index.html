@@ -177,7 +177,7 @@
                   {% for item in recipe.ingredients %}
                     <tr>
                       <td>{{ item.name }}</td>
-                      <td>{{ "%.0f"|format(item.grams) }} г</td>
+                      <td>{{ item.grams|grams }} г</td>
                       <td>{{ "%.0f"|format(item.macros.kcal) }}</td>
                       <td>{{ "%.1f"|format(item.macros.protein) }}</td>
                       <td>{{ "%.1f"|format(item.macros.fat) }}</td>
@@ -198,7 +198,7 @@
               {% if recipe.shopping %}
                 <ul>
                   {% for item in recipe.shopping %}
-                    <li>{{ item.name }} — {{ "%.0f"|format(item.missing_grams) }} г</li>
+                    <li>{{ item.name }} — {{ item.missing_grams|grams }} г</li>
                   {% endfor %}
                 </ul>
               {% else %}

@@ -109,6 +109,10 @@ class AvailableProduct(BaseModel):
         default=False,
         description="Базовый продукт (соль, масло, специи), который есть без ограничений",
     )
+    aliases: list[str] = Field(
+        default_factory=list,
+        description="Дополнительные названия продукта",
+    )
 
 
 class ParsedProduct(BaseModel):

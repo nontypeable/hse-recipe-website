@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from recipe_website.llm.client import LLMError
 from recipe_website.llm.pipeline import PipelineError, RecipePipeline
-from recipe_website.main import create_app
+from recipe_website.main import create_app, format_grams
 from recipe_website.products_catalog import load_catalog
 from recipe_website.schemas import (
     AvailableProduct,
@@ -80,6 +80,14 @@ def _client(pipeline: FakePipeline) -> TestClient:
         catalog=catalog,
     )
     return TestClient(app)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(50.0, "50"), (0.1, "0.1"), (1.7, "1.7"), (0.04, "0")],
+)
+def test_format_grams(value: float, expected: str) -> None:
+    assert format_grams(value) == expected
 
 
 def test_index_renders_form() -> None:

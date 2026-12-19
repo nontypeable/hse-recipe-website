@@ -1,3 +1,4 @@
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -37,6 +38,165 @@ _MACRO_UNITS: dict[str, str] = {
     "fat": "г",
     "carbs": "г",
 }
+
+_WORD_RE = re.compile(r"[а-яёa-z]+", re.IGNORECASE)
+
+# Слова, которые допустимы в названии блюда помимо названий ингредиентов.
+_TITLE_WORDS: frozenset[str] = frozenset(
+    {
+        "блюдо",
+        "блюда",
+        "быстрый",
+        "быстрая",
+        "быстрое",
+        "ванильный",
+        "ванильная",
+        "варёный",
+        "варёная",
+        "варёное",
+        "варёные",
+        "вкусный",
+        "вкусная",
+        "вкусное",
+        "гарнир",
+        "гарнира",
+        "горячий",
+        "горячая",
+        "горячее",
+        "десерт",
+        "десерта",
+        "домашний",
+        "домашняя",
+        "домашнее",
+        "жареный",
+        "жареная",
+        "жареное",
+        "жареные",
+        "завтрак",
+        "завтрака",
+        "запеканка",
+        "запеканки",
+        "запечённый",
+        "запечённая",
+        "запечённое",
+        "запечённые",
+        "зелень",
+        "зелени",
+        "каша",
+        "каши",
+        "коктейль",
+        "коктейля",
+        "котлета",
+        "котлеты",
+        "крем",
+        "крема",
+        "кремовый",
+        "кремовая",
+        "кремовое",
+        "куриный",
+        "куриная",
+        "куриное",
+        "лёгкий",
+        "лёгкая",
+        "лёгкое",
+        "молочный",
+        "молочная",
+        "молочное",
+        "мясной",
+        "мясная",
+        "мясное",
+        "напиток",
+        "напитка",
+        "нежный",
+        "нежная",
+        "нежное",
+        "обед",
+        "обеда",
+        "овощной",
+        "овощная",
+        "овощное",
+        "овощи",
+        "овощей",
+        "овощами",
+        "омлет",
+        "омлета",
+        "основное",
+        "пюре",
+        "рагу",
+        "рис",
+        "рисовая",
+        "рисовое",
+        "рисовый",
+        "салат",
+        "салата",
+        "свежий",
+        "свежая",
+        "свежее",
+        "свежие",
+        "сливочный",
+        "сливочная",
+        "сливочное",
+        "смузи",
+        "сочный",
+        "сочная",
+        "сочное",
+        "суп",
+        "супа",
+        "сытный",
+        "сытная",
+        "сытное",
+        "томат",
+        "томаты",
+        "томатами",
+        "тушёный",
+        "тушёная",
+        "тушёное",
+        "ужин",
+        "ужина",
+        "фруктовый",
+        "фруктовая",
+        "фруктовое",
+        "фрукты",
+        "фруктов",
+        "холодный",
+        "холодная",
+        "холодное",
+        "шоколадный",
+        "шоколадная",
+        "шоколадное",
+        "ягодный",
+        "ягодная",
+        "ягодное",
+        "ягоды",
+        "ягод",
+        "в",
+        "во",
+        "и",
+        "или",
+        "к",
+        "ко",
+        "на",
+        "над",
+        "о",
+        "об",
+        "от",
+        "по",
+        "под",
+        "при",
+        "про",
+        "с",
+        "со",
+        "у",
+        "без",
+        "для",
+        "до",
+        "из",
+        "за",
+        "как",
+        "что",
+        "это",
+    }
+)
 
 
 class PipelineError(RuntimeError):
@@ -96,7 +256,7 @@ class RecipePipeline:
             warnings.append("Не удалось распознать ни один продукт из списка")
             return GenerationResult(recipes=[], warnings=warnings)
 
-        available = self._with_pantry(resolved)
+        available = resolved
         drafts = await self._generate_drafts(available, target)
         available_by_id = {product.id: product for product in available}
 
@@ -163,17 +323,6 @@ class RecipePipeline:
                 resolved[product.id] = product
         return list(resolved.values()), warnings
 
-    def _with_pantry(
-        self, resolved: Sequence[AvailableProduct]
-    ) -> list[AvailableProduct]:
-        result = list(resolved)
-        known_ids = {product.id for product in result}
-        for product in self._catalog.all_products():
-            if product.pantry and product.id not in known_ids:
-                result.append(product.model_copy(update={"grams": None}))
-                known_ids.add(product.id)
-        return result
-
     async def _generate_drafts(
         self,
         available: Sequence[AvailableProduct],
@@ -229,8 +378,15 @@ class RecipePipeline:
             rounds += 1
         if not evaluation.products_ok:
             return None
+        title = current.title
+        if not self._title_is_sane(
+            title,
+            evaluation.ingredients,
+            available_by_id,
+        ):
+            title = self._fallback_title(evaluation.ingredients, available_by_id)
         return Recipe(
-            title=current.title,
+            title=title,
             ingredients=evaluation.ingredients,
             steps=current.steps,
             time_minutes=current.time_minutes,
@@ -409,6 +565,57 @@ class RecipePipeline:
                     f"цель {goal:g} {_MACRO_UNITS[key]} ({deviation:+.0f}%)"
                 )
         return issues
+
+    def _title_is_sane(
+        self,
+        title: str,
+        ingredients: Sequence[RecipeIngredient],
+        available_by_id: Mapping[str, AvailableProduct],
+    ) -> bool:
+        words = [
+            word.replace("ё", "е")
+            for word in _WORD_RE.findall(title.casefold())
+            if len(word) >= 3
+        ]
+        if not words:
+            return False
+        vocabulary: list[str] = []
+        for ingredient in ingredients:
+            product = available_by_id.get(ingredient.product_id)
+            if product is None:
+                continue
+            for raw in (product.name, *product.aliases):
+                vocabulary.extend(
+                    word.replace("ё", "е")
+                    for word in _WORD_RE.findall(raw.casefold())
+                    if len(word) >= 3
+                )
+        title_words = {word.replace("ё", "е") for word in _TITLE_WORDS}
+        for word in words:
+            if word in title_words:
+                continue
+            if any(word[:3] == known[:3] for known in vocabulary):
+                continue
+            return False
+        return True
+
+    def _fallback_title(
+        self,
+        ingredients: Sequence[RecipeIngredient],
+        available_by_id: Mapping[str, AvailableProduct],
+    ) -> str:
+        names: list[str] = []
+        for ingredient in ingredients:
+            product = available_by_id.get(ingredient.product_id)
+            if product is None or product.pantry:
+                continue
+            if product.name not in names:
+                names.append(product.name)
+        if not names:
+            return "Домашнее блюдо"
+        if len(names) == 1:
+            return names[0]
+        return f"{names[0]} и {names[1]}"
 
     def _deviation_score(self, recipe: Recipe) -> float:
         return sum(abs(value) for value in recipe.deviation.values())

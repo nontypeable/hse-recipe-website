@@ -1,7 +1,8 @@
 from collections.abc import Sequence
+from math import isfinite
 from typing import Protocol, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MACRO_KEYS: tuple[str, ...] = ("kcal", "protein", "fat", "carbs")
 MACRO_LABELS: dict[str, str] = {
@@ -23,6 +24,44 @@ class Macro(BaseModel):
         default=None, ge=0
     )  # клетчатка не основной параметр для расчета
     # нутриентов, иногда информации о ней не найти, поэтому добавлю параметр как необязательный
+
+
+class CatalogMacro(Macro):
+    "Пищевая ценность продукта в каталоге на 100 граммов."
+
+    kcal: float = Field(ge=0, allow_inf_nan=False)
+    protein: float = Field(ge=0, allow_inf_nan=False)
+    fat: float = Field(ge=0, allow_inf_nan=False)
+    carbs: float = Field(ge=0, allow_inf_nan=False)
+    fiber: float = Field(ge=0, allow_inf_nan=False)
+
+
+class CatalogProduct(BaseModel):
+    "Продукт, хранящийся в каталоге."
+
+    id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    per_100g: CatalogMacro
+    grams_per_unit: dict[str, float] = Field(default_factory=dict)
+    pantry: bool = False
+
+    @field_validator("grams_per_unit")
+    @classmethod
+    def validate_units(cls, units: dict[str, float]) -> dict[str, float]:
+        "Проверка допустимости единиц измерения."
+
+        allowed_units = {"piece", "tbsp", "tsp"}
+
+        for unit, grams in units.items():
+            if unit not in allowed_units:
+                raise ValueError(f"неизвестная единица измерения: {unit}")
+
+            if not isfinite(grams) or grams <= 0:
+                raise ValueError(
+                    f"масса единицы {unit} должна быть положительной и конечной"
+                )
+
+        return units
 
 
 class Target(BaseModel):
@@ -145,3 +184,9 @@ class NutritionEvaluator(Protocol):
         target: Target,
         tolerance_pct: float = 10.0,
     ) -> TargetCheck: ...
+
+
+class ProductsFile(BaseModel):
+    "Структура YAML-файла с продуктами."
+
+    products: list[CatalogProduct]

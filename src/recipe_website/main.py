@@ -44,7 +44,7 @@ class GenerateRequest(BaseModel):
         min_length=1, description="Список продуктов свободным текстом"
     )
     target: Target
-    max_recipes: int = Field(default=3, ge=1, le=8)
+    max_recipes: int = Field(default=3, ge=1, le=10)
 
 
 def _with_shopping(
@@ -100,6 +100,17 @@ def _parse_optional_number(value: str, label: str) -> float | None:
     return number
 
 
+def _parse_max_recipes(value: str) -> int:
+    text = value.strip()
+    try:
+        amount = int(text)
+    except ValueError as exc:
+        raise ValueError("Количество рецептов: введите целое число от 1 до 10") from exc
+    if not 1 <= amount <= 10:
+        raise ValueError("Количество рецептов: введите целое число от 1 до 10")
+    return amount
+
+
 def create_app(
     *,
     pipeline: RecipePipeline | None = None,
@@ -128,7 +139,14 @@ def create_app(
             "request": request,
             "result": None,
             "error": None,
-            "form": {"products": "", "kcal": "", "protein": "", "fat": "", "carbs": ""},
+            "form": {
+                "products": "",
+                "kcal": "",
+                "protein": "",
+                "fat": "",
+                "carbs": "",
+                "max_recipes": "3",
+            },
             "macro_labels": MACRO_LABELS,
         }
         return templates.TemplateResponse(
@@ -145,7 +163,7 @@ def create_app(
         protein: Annotated[str, Form()] = "",
         fat: Annotated[str, Form()] = "",
         carbs: Annotated[str, Form()] = "",
-        max_recipes: Annotated[int, Form()] = 3,
+        max_recipes: Annotated[str, Form()] = "3",
     ) -> HTMLResponse:
         form = {
             "products": products,
@@ -153,6 +171,7 @@ def create_app(
             "protein": protein,
             "fat": fat,
             "carbs": carbs,
+            "max_recipes": max_recipes,
         }
         context: dict[str, object] = {
             "request": request,
@@ -173,7 +192,7 @@ def create_app(
                 fastapi_app.state.catalog,
                 products,
                 target,
-                max_recipes,
+                _parse_max_recipes(max_recipes),
             )
         except HTTPException as exc:
             context["error"] = str(exc.detail)

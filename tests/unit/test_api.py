@@ -177,6 +177,62 @@ def test_form_generate_renders_recipe() -> None:
     assert "Курица с гречкой" in response.text
     assert "Тестовое предупреждение" in response.text
     assert "Что докупить" not in response.text
+    assert 'value="2"' in response.text
+
+
+def test_form_keeps_max_recipes_and_accepts_up_to_ten() -> None:
+    client = _client(FakePipeline(result=_result()))
+
+    response = client.post(
+        "/recipes",
+        data={
+            "products": "курица 200 г",
+            "kcal": "300",
+            "protein": "",
+            "fat": "",
+            "carbs": "",
+            "max_recipes": "5",
+        },
+    )
+
+    assert response.status_code == 200
+    assert 'value="5"' in response.text
+
+
+@pytest.mark.parametrize("value", ["0", "11", "abc"])
+def test_form_rejects_invalid_max_recipes(value: str) -> None:
+    client = _client(FakePipeline(result=_result()))
+
+    response = client.post(
+        "/recipes",
+        data={
+            "products": "курица 200 г",
+            "kcal": "300",
+            "protein": "",
+            "fat": "",
+            "carbs": "",
+            "max_recipes": value,
+        },
+    )
+
+    assert response.status_code == 200
+    assert "Количество рецептов: введите целое число от 1 до 10" in response.text
+
+
+def test_api_accepts_ten_recipes_and_rejects_eleven() -> None:
+    client = _client(FakePipeline(result=_result()))
+
+    ok = client.post(
+        "/api/recipes",
+        json={"products": "курица", "target": {"kcal": 300}, "max_recipes": 10},
+    )
+    too_many = client.post(
+        "/api/recipes",
+        json={"products": "курица", "target": {"kcal": 300}, "max_recipes": 11},
+    )
+
+    assert ok.status_code == 200
+    assert too_many.status_code == 422
 
 
 @pytest.mark.parametrize(

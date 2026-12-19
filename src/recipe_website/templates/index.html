@@ -118,13 +118,8 @@
 
         <div class="row">
           <div class="field" style="margin-bottom: 0">
-            <label for="max_recipes">Сколько рецептов показать</label>
-            <select id="max_recipes" name="max_recipes">
-              <option value="1">1</option>
-              <option value="2">2</option>
-              <option value="3" selected>3</option>
-              <option value="5">5</option>
-            </select>
+            <label for="max_recipes">Сколько рецептов показать (1–10)</label>
+            <input id="max_recipes" name="max_recipes" type="number" min="1" max="10" step="1" required value="{{ form.max_recipes }}" />
           </div>
           <button type="submit" id="submit-button">Придумать рецепты</button>
         </div>

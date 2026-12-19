@@ -208,6 +208,55 @@ async def test_catalog_descriptor_in_title_is_rewritten() -> None:
     assert len(llm.calls) == 3
 
 
+async def test_duplicate_recipes_are_removed_and_draft_count_follows_request() -> None:
+    llm = ScriptedLLM(
+        [
+            ParsedProducts(
+                products=[
+                    ParsedProduct(name="молоко", grams=300),
+                    ParsedProduct(name="банан", grams=120),
+                ]
+            ),
+            RecipeDrafts(
+                recipes=[
+                    RecipeDraft(
+                        title="Молочный коктейль",
+                        ingredients=[
+                            DraftIngredient(product_id="other_milk", grams=300),
+                            DraftIngredient(product_id="other_banana", grams=120),
+                        ],
+                        steps=["Смешать"],
+                        time_minutes=5,
+                    ),
+                    RecipeDraft(
+                        title="Молочный коктейль",
+                        ingredients=[
+                            DraftIngredient(product_id="other_milk", grams=280),
+                            DraftIngredient(product_id="other_banana", grams=110),
+                        ],
+                        steps=["Взбить"],
+                        time_minutes=5,
+                    ),
+                ]
+            ),
+        ]
+    )
+
+    result = await generate_recipes(
+        "молоко 300 г, банан 1 шт",
+        Target(kcal=263),
+        llm=llm,
+        catalog=load_catalog(),
+        nutrition=nutrient_calculator(),
+        max_recipes=5,
+        max_corrections=0,
+    )
+
+    assert len(result.recipes) == 1
+    generation_user = cast(str, llm.calls[1]["user"])
+    assert "Придумай 6 блюд." in generation_user
+
+
 async def test_explicit_pantry_product_stays_available() -> None:
     catalog = load_catalog()
     chicken = catalog.products["core_chicken_breast_raw"]

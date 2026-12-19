@@ -30,7 +30,7 @@ from recipe_website.schemas import (
 )
 
 PARSE_MAX_TOKENS = 512
-GENERATE_MAX_TOKENS = 2048
+GENERATE_MAX_TOKENS = 4096
 CORRECTION_MAX_TOKENS = 1024
 DRAFTS_COUNT = 4
 
@@ -337,7 +337,8 @@ class RecipePipeline:
             return GenerationResult(recipes=[], warnings=warnings)
 
         available = resolved
-        drafts = await self._generate_drafts(available, target)
+        draft_count = min(max(DRAFTS_COUNT, max_recipes + 1), 10)
+        drafts = await self._generate_drafts(available, target, count=draft_count)
         available_by_id = {product.id: product for product in available}
 
         candidates: list[Recipe] = []
@@ -350,9 +351,9 @@ class RecipePipeline:
 
         exact = [recipe for recipe in candidates if recipe.in_target]
         if exact:
-            selected = sorted(exact, key=self._deviation_score)[:max_recipes]
+            selected = self._select_recipes(exact, max_recipes)
         else:
-            selected = sorted(candidates, key=self._deviation_score)[:max_recipes]
+            selected = self._select_recipes(candidates, max_recipes)
             if selected:
                 warnings.append(
                     "Точных попаданий в цель нет — показаны ближайшие варианты"
@@ -407,11 +408,13 @@ class RecipePipeline:
         self,
         available: Sequence[AvailableProduct],
         target: Target,
+        *,
+        count: int,
     ) -> RecipeDrafts:
         prompt = build_generate_prompt(
             available=available,
             target=target,
-            count=DRAFTS_COUNT,
+            count=count,
             tolerance_pct=self._tolerance_pct,
         )
         return await self._llm.complete(
@@ -709,6 +712,31 @@ class RecipePipeline:
         if self._title_is_sane(candidate, ingredients, available_by_id):
             return candidate
         return "Домашнее блюдо"
+
+    def _select_recipes(
+        self,
+        recipes: Sequence[Recipe],
+        max_recipes: int,
+    ) -> list[Recipe]:
+        selected: list[Recipe] = []
+        seen_titles: set[str] = set()
+        seen_compositions: set[tuple[tuple[str, float], ...]] = set()
+        for recipe in sorted(recipes, key=self._deviation_score):
+            title_key = " ".join(_WORD_RE.findall(recipe.title.casefold()))
+            composition_key = tuple(
+                sorted(
+                    (item.product_id, round(item.grams, 1))
+                    for item in recipe.ingredients
+                )
+            )
+            if title_key in seen_titles or composition_key in seen_compositions:
+                continue
+            seen_titles.add(title_key)
+            seen_compositions.add(composition_key)
+            selected.append(recipe)
+            if len(selected) >= max_recipes:
+                break
+        return selected
 
     def _deviation_score(self, recipe: Recipe) -> float:
         return sum(abs(value) for value in recipe.deviation.values())

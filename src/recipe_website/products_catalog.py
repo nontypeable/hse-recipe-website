@@ -1,7 +1,17 @@
 from collections.abc import Mapping, Sequence
 from math import isfinite
+from pathlib import Path
 
+from recipe_website.products_loader import ProductsLoader
 from recipe_website.schemas import AvailableProduct, CatalogProduct
+
+DEFAULT_DATA_DIR = Path(__file__).resolve().parent / "data"
+
+
+def load_catalog(data_dir: Path | None = None) -> InMemoryProductCatalog:
+    "Загрузка каталога продуктов из YAML-файлов."
+    directory = DEFAULT_DATA_DIR if data_dir is None else data_dir
+    return InMemoryProductCatalog(ProductsLoader(directory).load())
 
 
 class InMemoryProductCatalog:

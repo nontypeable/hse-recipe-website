@@ -59,6 +59,28 @@ def test_macros_for(
     )  # для обработки погрешностей линейных операций с плавающей точкой
 
 
+def test_macros_for_without_fiber(
+    calculator: nutrient_calculator,
+    product: AvailableProduct,
+) -> None:
+    "Тест на необязательность клетчатки."
+    product_without_fiber = product.model_copy(
+        update={
+            "per_100g": Macro(
+                kcal=90,
+                protein=2,
+                fat=0.5,
+                carbs=18,
+            )
+        }
+    )
+
+    result = calculator.macros_for(product_without_fiber, 100)
+
+    assert result.fiber is None
+    assert result.kcal == pytest.approx(90)
+
+
 @pytest.mark.parametrize(
     "grams",
     [

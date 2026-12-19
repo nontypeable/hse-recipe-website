@@ -33,10 +33,12 @@ def calculate_shopping_list(
 
         existing = available.get(product_id)
 
-        if existing is not None and existing.grams is None:
+        if existing is None:
+            available_grams = 0.0
+        elif existing.grams is None:
             continue
-
-        available_grams = existing.grams if existing is not None else 0.0
+        else:
+            available_grams = existing.grams
 
         missing = required_grams - available_grams
 

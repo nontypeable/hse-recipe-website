@@ -50,7 +50,7 @@ class UnitConverter:
 
         if factor is None:
             raise ValueError(
-                f"для продукта {product.name}не задан коэффициент конвертации {unit}"
+                f"для продукта {product.name} не задан коэффициент конвертации {unit}"
             )
 
         return amount * factor

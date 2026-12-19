@@ -141,6 +141,16 @@ def yaml_database(tmp_path: Path, product_data: dict[str, object]) -> Path:
     return tmp_path
 
 
+def test_repository_data_loads() -> None:
+    "Проверка загрузки реальной базы продуктов из репозитория."
+    data_dir = Path(__file__).resolve().parents[2] / "src" / "recipe_website" / "data"
+
+    products = ProductsLoader(data_dir).load()
+
+    assert len(products) == 100
+    assert "core_buckwheat_dry" in products
+
+
 def test_load_products(yaml_database: Path) -> None:
     "Проверка объединения трёх YAML-файлов."
 

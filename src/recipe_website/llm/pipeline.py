@@ -220,6 +220,118 @@ _TITLE_WORDS: frozenset[str] = frozenset(
         "паста",
         "пасты",
         "пастой",
+        "пудинг",
+        "пудинга",
+        "пирог",
+        "пирога",
+        "пирожок",
+        "пирожки",
+        "блин",
+        "блины",
+        "блинчики",
+        "оладьи",
+        "печенье",
+        "печенья",
+        "кекс",
+        "кексы",
+        "маффин",
+        "маффины",
+        "тост",
+        "тосты",
+        "бутерброд",
+        "бутерброды",
+        "сэндвич",
+        "сэндвичи",
+        "плов",
+        "плова",
+        "ризотто",
+        "паэлья",
+        "лазанья",
+        "вареники",
+        "пельмени",
+        "манты",
+        "хинкали",
+        "шашлык",
+        "жаркое",
+        "гуляш",
+        "бефстроганов",
+        "борщ",
+        "щи",
+        "уха",
+        "солянка",
+        "окрошка",
+        "рассольник",
+        "бульон",
+        "бульона",
+        "закуска",
+        "закуски",
+        "намазка",
+        "паштет",
+        "хумус",
+        "йогурт",
+        "йогурта",
+        "творожок",
+        "сырники",
+        "гратен",
+        "чили",
+        "карри",
+        "густой",
+        "густая",
+        "густое",
+        "воздушный",
+        "воздушная",
+        "воздушное",
+        "пышный",
+        "пышная",
+        "пышное",
+        "хрустящий",
+        "хрустящая",
+        "хрустящее",
+        "отварной",
+        "отварная",
+        "отварное",
+        "сладкий",
+        "сладкая",
+        "сладкое",
+        "острый",
+        "острая",
+        "острое",
+        "пряный",
+        "пряная",
+        "пряное",
+        "копчёный",
+        "копчёная",
+        "копчёное",
+        "солёный",
+        "солёная",
+        "солёное",
+        "постный",
+        "постная",
+        "постное",
+        "диетический",
+        "диетическая",
+        "диетическое",
+        "вегетарианский",
+        "вегетарианская",
+        "вегетарианское",
+        "гречневый",
+        "гречневая",
+        "гречневое",
+        "овсяный",
+        "овсяная",
+        "овсяное",
+        "яблочный",
+        "яблочная",
+        "яблочное",
+        "банановый",
+        "банановая",
+        "банановое",
+        "медовый",
+        "медовая",
+        "медовое",
+        "ореховый",
+        "ореховая",
+        "ореховое",
         "в",
         "во",
         "и",
@@ -705,8 +817,6 @@ class RecipePipeline:
             product = available_by_id.get(ingredient.product_id)
             if product is not None and product.name not in names:
                 names.append(product.name)
-        if not names:
-            return "Домашнее блюдо"
         prompt = build_title_prompt(names, steps)
         try:
             response = await self._llm.complete(
@@ -716,11 +826,83 @@ class RecipePipeline:
                 num_predict=64,
             )
         except LLMError:
-            return "Домашнее блюдо"
+            return self._fallback_title(ingredients, available_by_id)
         candidate = response.title.strip()
         if self._title_is_sane(candidate, ingredients, available_by_id):
             return candidate
-        return "Домашнее блюдо"
+        return self._fallback_title(ingredients, available_by_id)
+
+    def _clean_product_name(self, name: str) -> str:
+        skip = {word.replace("ё", "е") for word in _TITLE_BANNED_WORDS} | {
+            "без",
+            "кожи",
+            "кожей",
+            "с",
+            "видимого",
+            "жира",
+        }
+        parts: list[str] = []
+        for raw in name.split():
+            word = raw.strip(",()")
+            if not word or any(char.isdigit() for char in word):
+                continue
+            if word.casefold().replace("ё", "е") in skip:
+                continue
+            parts.append(word)
+        return " ".join(parts).strip()
+
+    def _instrumental(self, phrase: str) -> str:
+        words = phrase.split()
+        if not words:
+            return phrase
+        last = words[-1]
+        lower = last.casefold()
+        if lower.endswith(("а", "я")):
+            ending = "ой" if lower.endswith("а") else "ей"
+            words[-1] = last[:-1] + ending
+        elif lower.endswith("ь"):
+            feminine = {"морковь", "соль", "фасоль", "свекровь"}
+            words[-1] = last[:-1] + ("ью" if lower in feminine else "ем")
+        elif lower.endswith("о"):
+            words[-1] = last[:-1] + "ом"
+        elif lower.endswith("й"):
+            words[-1] = last[:-1] + "ем"
+        elif lower.endswith(("ы", "и")):
+            words[-1] = last[:-1] + "ами"
+        elif lower.endswith("е"):
+            words[-1] = last
+        else:
+            words[-1] = last + "ом"
+        return " ".join(words)
+
+    def _fallback_title(
+        self,
+        ingredients: Sequence[RecipeIngredient],
+        available_by_id: Mapping[str, AvailableProduct],
+    ) -> str:
+        names: list[str] = []
+        for ingredient in ingredients:
+            product = available_by_id.get(ingredient.product_id)
+            if product is None or product.pantry:
+                continue
+            cleaned = self._clean_product_name(product.name)
+            if cleaned and cleaned not in names:
+                names.append(cleaned)
+        if not names:
+            for ingredient in ingredients:
+                product = available_by_id.get(ingredient.product_id)
+                if product is None:
+                    continue
+                cleaned = self._clean_product_name(product.name)
+                if cleaned and cleaned not in names:
+                    names.append(cleaned)
+        if not names:
+            return "Рецепт"
+        main = names[0][:1].upper() + names[0][1:]
+        if len(names) == 1:
+            return main
+        second = names[1].lower()
+        return f"{main} с {self._instrumental(second)}"
 
     def _mentioned_product_ids(
         self,

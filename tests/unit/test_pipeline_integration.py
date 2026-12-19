@@ -161,6 +161,40 @@ async def test_nonsense_title_is_rewritten_by_llm() -> None:
     assert "Ингредиенты:" in title_user
 
 
+async def test_bad_title_falls_back_to_clean_ingredient_dish_name() -> None:
+    llm = _milkshake_llm(
+        "Молочный кашель",
+        [RecipeTitle(title="Молочный кашель")],
+    )
+
+    result = await generate_recipes(
+        "молоко 300 г, банан 1 шт",
+        Target(kcal=263),
+        llm=llm,
+        catalog=load_catalog(),
+        nutrition=nutrient_calculator(),
+        max_corrections=0,
+    )
+
+    assert result.recipes[0].title == "Молоко с бананом"
+
+
+async def test_common_dish_word_title_is_not_rewritten() -> None:
+    llm = _milkshake_llm("Молочный пудинг с бананом")
+
+    result = await generate_recipes(
+        "молоко 300 г, банан 1 шт",
+        Target(kcal=263),
+        llm=llm,
+        catalog=load_catalog(),
+        nutrition=nutrient_calculator(),
+        max_corrections=0,
+    )
+
+    assert result.recipes[0].title == "Молочный пудинг с бананом"
+    assert len(llm.calls) == 2
+
+
 async def test_catalog_descriptor_in_title_is_rewritten() -> None:
     catalog = load_catalog()
     chicken = catalog.products["core_chicken_breast_raw"]

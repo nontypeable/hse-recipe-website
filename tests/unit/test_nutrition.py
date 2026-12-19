@@ -3,7 +3,7 @@
 import pytest
 
 from recipe_website.nutrition.calculator import nutrient_calculator
-from recipe_website.schemas import AvailableProduct, Macro
+from recipe_website.schemas import AvailableProduct, Macro, Target
 
 
 @pytest.fixture
@@ -78,3 +78,29 @@ def test_macros_for_invalid_grams(
         ValueError, match="масса должна быть конечным неотрицательным числом!"
     ):
         calculator.macros_for(product, grams)
+
+
+@pytest.mark.parametrize(
+    ("kcal", "expected_deviation", "expected_in_target"),
+    [
+        (500, 0, True),
+        (450, -10, True),
+        (550, 10, True),
+        (440, -12, False),
+        (560, 12, False),
+    ],
+)
+def test_check_target(
+    calculator: nutrient_calculator,
+    kcal: float,
+    expected_deviation: float,
+    expected_in_target: bool,
+) -> None:
+    "Тест соответствия отклонения заданному."
+    totals = Macro(kcal=kcal)
+    target = Target(kcal=500)
+
+    result = calculator.check_target(totals, target)
+
+    assert result.in_target is expected_in_target
+    assert result.deviation["kcal"] == pytest.approx(expected_deviation)

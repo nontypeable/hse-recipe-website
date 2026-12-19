@@ -190,3 +190,11 @@ class ProductsFile(BaseModel):
     "Структура YAML-файла с продуктами."
 
     products: list[CatalogProduct]
+
+
+class ShoppingItem(BaseModel):
+    "Недостающий продукт."
+
+    product_id: str
+    name: str
+    missing_grams: float = Field(gt=0)

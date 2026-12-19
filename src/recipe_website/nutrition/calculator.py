@@ -2,7 +2,12 @@
 
 from math import isfinite
 
-from recipe_website.schemas import AvailableProduct, Macro, Target, TargetCheck
+from recipe_website.schemas import (
+    AvailableProduct,
+    Macro,
+    Target,
+    TargetCheck,
+)
 
 
 class nutrient_calculator:

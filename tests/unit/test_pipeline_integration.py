@@ -257,6 +257,52 @@ async def test_duplicate_recipes_are_removed_and_draft_count_follows_request() -
     assert "Придумай 6 блюд." in generation_user
 
 
+async def test_mismatched_title_and_steps_recipe_is_dropped() -> None:
+    catalog = load_catalog()
+    buckwheat = catalog.products["core_buckwheat_dry"]
+    sugar = catalog.products["other_sugar"]
+    target_kcal = buckwheat.per_100g.kcal + sugar.per_100g.kcal * 0.1
+    target_protein = buckwheat.per_100g.protein + sugar.per_100g.protein * 0.1
+    llm = ScriptedLLM(
+        [
+            ParsedProducts(
+                products=[
+                    ParsedProduct(name="гречка", grams=200),
+                    ParsedProduct(name="сахар", grams=50),
+                ]
+            ),
+            RecipeDrafts(
+                recipes=[
+                    RecipeDraft(
+                        title="Сахарный крем",
+                        ingredients=[
+                            DraftIngredient(
+                                product_id="core_buckwheat_dry",
+                                grams=100,
+                            ),
+                            DraftIngredient(product_id="other_sugar", grams=10),
+                        ],
+                        steps=["Промойте гречку и сварите"],
+                        time_minutes=20,
+                    )
+                ]
+            ),
+        ]
+    )
+
+    result = await generate_recipes(
+        "гречка 200 г, сахар 50 г",
+        Target(kcal=target_kcal, protein=target_protein),
+        llm=llm,
+        catalog=catalog,
+        nutrition=nutrient_calculator(),
+        max_corrections=0,
+    )
+
+    assert result.recipes == []
+    assert "Не удалось подобрать блюда" in result.warnings[-1]
+
+
 async def test_explicit_pantry_product_stays_available() -> None:
     catalog = load_catalog()
     chicken = catalog.products["core_chicken_breast_raw"]

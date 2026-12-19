@@ -463,9 +463,17 @@ class RecipePipeline:
             return None
         title = await self._ensure_sane_title(
             current.title,
+            current.steps,
             evaluation.ingredients,
             available_by_id,
         )
+        if not self._recipe_is_consistent(
+            title,
+            current.steps,
+            evaluation.ingredients,
+            available_by_id,
+        ):
+            return None
         return Recipe(
             title=title,
             ingredients=evaluation.ingredients,
@@ -686,6 +694,7 @@ class RecipePipeline:
     async def _ensure_sane_title(
         self,
         title: str,
+        steps: Sequence[str],
         ingredients: Sequence[RecipeIngredient],
         available_by_id: Mapping[str, AvailableProduct],
     ) -> str:
@@ -698,7 +707,7 @@ class RecipePipeline:
                 names.append(product.name)
         if not names:
             return "Домашнее блюдо"
-        prompt = build_title_prompt(names)
+        prompt = build_title_prompt(names, steps)
         try:
             response = await self._llm.complete(
                 system=prompt.system,
@@ -712,6 +721,50 @@ class RecipePipeline:
         if self._title_is_sane(candidate, ingredients, available_by_id):
             return candidate
         return "Домашнее блюдо"
+
+    def _mentioned_product_ids(
+        self,
+        text: str,
+        available_by_id: Mapping[str, AvailableProduct],
+    ) -> set[str]:
+        words = [
+            word.replace("ё", "е")
+            for word in _WORD_RE.findall(text.casefold())
+            if len(word) >= 3
+        ]
+        mentioned: set[str] = set()
+        for product_id, product in available_by_id.items():
+            vocabulary: list[str] = []
+            for raw in (product.name, *product.aliases):
+                vocabulary.extend(
+                    word.replace("ё", "е")
+                    for word in _WORD_RE.findall(raw.casefold())
+                    if len(word) >= 3
+                )
+            if any(word[:3] == known[:3] for word in words for known in vocabulary):
+                mentioned.add(product_id)
+        return mentioned
+
+    def _recipe_is_consistent(
+        self,
+        title: str,
+        steps: Sequence[str],
+        ingredients: Sequence[RecipeIngredient],
+        available_by_id: Mapping[str, AvailableProduct],
+    ) -> bool:
+        ingredient_ids = {item.product_id for item in ingredients}
+        title_mentions = self._mentioned_product_ids(title, available_by_id)
+        steps_mentions = self._mentioned_product_ids(
+            " ".join(steps),
+            available_by_id,
+        )
+        if not title_mentions <= ingredient_ids:
+            return False
+        if not steps_mentions <= ingredient_ids:
+            return False
+        if title_mentions and steps_mentions:
+            return bool(title_mentions & steps_mentions)
+        return True
 
     def _select_recipes(
         self,

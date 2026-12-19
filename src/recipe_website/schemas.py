@@ -19,6 +19,10 @@ class Macro(BaseModel):
     protein: float = Field(default=0.0, ge=0)
     fat: float = Field(default=0.0, ge=0)
     carbs: float = Field(default=0.0, ge=0)
+    fiber: float | None = Field(
+        default=None, ge=0
+    )  # клетчатка не основной параметр для расчета
+    # нутриентов, иногда информации о ней не найти, поэтому добавлю параметр как необязательный
 
 
 class Target(BaseModel):
